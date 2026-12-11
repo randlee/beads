@@ -1,3 +1,5 @@
+//go:build cgo
+
 package main
 
 // Regression tests for contessa-09i (P1): `bd init` inside a git worktree
