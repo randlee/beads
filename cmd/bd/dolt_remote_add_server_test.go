@@ -92,7 +92,7 @@ func TestDoltRemoteAddReachesAServerThatDoesNotServeTheLeftoverDatabase(t *testi
 			} else if !configured || err != nil {
 				t.Errorf("hasConfiguredRemote = (%v, %v), want (true, nil): the recorded remote is the server's", configured, err)
 			}
-			if _, err := ensureDoltRemote(ctx, st, "origin", url, func(surface, name, existingURL, newURL string) bool {
+			if _, err := ensureDoltRemote(ctx, st, "origin", url, "", func(surface, name, existingURL, newURL string) bool {
 				t.Errorf("remote add asked to overwrite %s on %s with the same URL", existingURL, surface)
 				return false
 			}); err != nil {

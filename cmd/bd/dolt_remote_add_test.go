@@ -57,7 +57,7 @@ func TestEnsureDoltRemoteSameNormalizedURLIsNoop(t *testing.T) {
 	}
 	prompted := false
 
-	result, err := ensureDoltRemote(context.Background(), store, "origin", "git+https://github.com/org/repo.git", func(surface, name, existingURL, newURL string) bool {
+	result, err := ensureDoltRemote(context.Background(), store, "origin", "git+https://github.com/org/repo.git", "", func(surface, name, existingURL, newURL string) bool {
 		prompted = true
 		return true
 	})
@@ -86,7 +86,7 @@ func TestEnsureDoltRemoteDifferentURLReplacesExisting(t *testing.T) {
 	}
 	confirmed := false
 
-	result, err := ensureDoltRemote(context.Background(), store, "origin", "git+https://github.com/org/new.git", func(surface, name, existingURL, newURL string) bool {
+	result, err := ensureDoltRemote(context.Background(), store, "origin", "git+https://github.com/org/new.git", "", func(surface, name, existingURL, newURL string) bool {
 		confirmed = true
 		if surface != "SQL server" || name != "origin" || existingURL != "git+https://github.com/org/old.git" || newURL != "git+https://github.com/org/new.git" {
 			t.Fatalf("confirm args = %q %q %q %q", surface, name, existingURL, newURL)
@@ -165,7 +165,7 @@ func TestEnsureDoltRemoteColdStartSameURLMigratesToSQL(t *testing.T) {
 			},
 		}
 
-		result, err := ensureDoltRemote(context.Background(), store, "origin", "git+https://github.com/org/repo.git", func(surface, name, existingURL, newURL string) bool {
+		result, err := ensureDoltRemote(context.Background(), store, "origin", "git+https://github.com/org/repo.git", "", func(surface, name, existingURL, newURL string) bool {
 			t.Fatalf("same-URL migration should not prompt")
 			return false
 		})
@@ -191,7 +191,7 @@ func TestEnsureDoltRemoteColdStartSameURLMigratesToSQL(t *testing.T) {
 			},
 		}
 
-		_, err := ensureDoltRemote(context.Background(), store, "origin", "git+ssh://git@github.com/org/repo.git", func(surface, name, existingURL, newURL string) bool {
+		_, err := ensureDoltRemote(context.Background(), store, "origin", "git+ssh://git@github.com/org/repo.git", "", func(surface, name, existingURL, newURL string) bool {
 			t.Fatalf("same-URL migration should not prompt")
 			return false
 		})
@@ -215,7 +215,7 @@ func TestEnsureDoltRemoteColdStartSameURLMigratesToSQL(t *testing.T) {
 			addErr: errors.New("dolt refused the add"),
 		}
 
-		_, err := ensureDoltRemote(context.Background(), store, "origin", "git+https://github.com/org/repo.git", func(surface, name, existingURL, newURL string) bool {
+		_, err := ensureDoltRemote(context.Background(), store, "origin", "git+https://github.com/org/repo.git", "", func(surface, name, existingURL, newURL string) bool {
 			t.Fatalf("same-URL migration should not prompt")
 			return false
 		})
@@ -240,7 +240,7 @@ func TestEnsureDoltRemoteColdStartSameURLMigratesToSQL(t *testing.T) {
 			raced:  []storage.RemoteInfo{{Name: "origin", URL: "git+https://github.com/org/repo.git"}},
 		}
 
-		result, err := ensureDoltRemote(context.Background(), store, "origin", "git+https://github.com/org/repo.git", func(surface, name, existingURL, newURL string) bool {
+		result, err := ensureDoltRemote(context.Background(), store, "origin", "git+https://github.com/org/repo.git", "", func(surface, name, existingURL, newURL string) bool {
 			t.Fatalf("same-URL migration should not prompt")
 			return false
 		})
@@ -273,7 +273,7 @@ func TestEnsureDoltRemoteColdStartSameURLMigratesToSQL(t *testing.T) {
 					raced:  tc.raced,
 				}
 
-				_, err := ensureDoltRemote(context.Background(), store, "origin", "git+https://github.com/org/repo.git", func(surface, name, existingURL, newURL string) bool {
+				_, err := ensureDoltRemote(context.Background(), store, "origin", "git+https://github.com/org/repo.git", "", func(surface, name, existingURL, newURL string) bool {
 					t.Fatalf("same-URL migration should not prompt")
 					return false
 				})
@@ -295,7 +295,7 @@ func TestEnsureDoltRemoteColdStartSameURLMigratesToSQL(t *testing.T) {
 			},
 		}
 
-		_, err := ensureDoltRemote(context.Background(), store, "awsr", "aws://[tbl:bucket]/db", func(surface, name, existingURL, newURL string) bool {
+		_, err := ensureDoltRemote(context.Background(), store, "awsr", "aws://[tbl:bucket]/db", "", func(surface, name, existingURL, newURL string) bool {
 			t.Fatalf("same-URL migration should not prompt")
 			return false
 		})
@@ -327,7 +327,7 @@ func TestEnsureDoltRemoteListedSameURLSkipsDisk(t *testing.T) {
 			{Name: "origin", URL: "https://github.com/org/repo.git"},
 		},
 	}
-	result, err := ensureDoltRemote(context.Background(), store, "origin", "git+https://github.com/org/repo.git", func(surface, name, existingURL, newURL string) bool {
+	result, err := ensureDoltRemote(context.Background(), store, "origin", "git+https://github.com/org/repo.git", "", func(surface, name, existingURL, newURL string) bool {
 		t.Fatalf("listed same-URL add should not prompt")
 		return false
 	})
@@ -356,7 +356,7 @@ func TestEnsureDoltRemoteColdStartDifferentURLPrompts(t *testing.T) {
 			},
 		}
 		confirmed := false
-		result, err := ensureDoltRemote(context.Background(), store, "origin", "git+https://github.com/org/new.git", func(surface, name, existingURL, newURL string) bool {
+		result, err := ensureDoltRemote(context.Background(), store, "origin", "git+https://github.com/org/new.git", "", func(surface, name, existingURL, newURL string) bool {
 			confirmed = true
 			if existingURL != "git+https://github.com/org/old.git" {
 				t.Fatalf("confirm existingURL = %q, want the persisted on-disk URL", existingURL)
@@ -386,7 +386,7 @@ func TestEnsureDoltRemoteColdStartDifferentURLPrompts(t *testing.T) {
 			},
 			removeErr: errors.New("unknown remote: origin"),
 		}
-		result, err := ensureDoltRemote(context.Background(), store, "origin", "git+https://github.com/org/new.git", func(surface, name, existingURL, newURL string) bool {
+		result, err := ensureDoltRemote(context.Background(), store, "origin", "git+https://github.com/org/new.git", "", func(surface, name, existingURL, newURL string) bool {
 			return true
 		})
 		if err != nil {
@@ -400,4 +400,25 @@ func TestEnsureDoltRemoteColdStartDifferentURLPrompts(t *testing.T) {
 			t.Fatalf("calls = %v, want %v", store.calls, want)
 		}
 	})
+}
+
+// TestEnsureDoltRemotePassesGitRef pins the fork --ref feature: the gitRef
+// argument reaches AddRemoteWithRef (the upstream v1.4.0 ref-carrying add),
+// and an empty ref keeps the historical AddRemote call shape.
+func TestEnsureDoltRemotePassesGitRef(t *testing.T) {
+	store := &fakeDoltRemoteAddStore{}
+	_, err := ensureDoltRemote(context.Background(), store, "origin", "git+https://github.com/org/repo.git", "refs/dolt/skillrx", func(surface, name, existingURL, newURL string) bool {
+		t.Fatal("confirm must not be called for a fresh add")
+		return false
+	})
+	if err != nil {
+		t.Fatalf("ensureDoltRemote: %v", err)
+	}
+	want := []string{"list", "add origin git+https://github.com/org/repo.git ref=refs/dolt/skillrx"}
+	if !reflect.DeepEqual(store.calls, want) {
+		t.Fatalf("calls = %v, want %v", store.calls, want)
+	}
+	if len(store.remotes) != 1 || store.remotes[0].Ref != "refs/dolt/skillrx" {
+		t.Fatalf("remotes = %+v, want one remote carrying Ref=refs/dolt/skillrx", store.remotes)
+	}
 }
