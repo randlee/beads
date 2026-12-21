@@ -259,6 +259,26 @@ func isTransportError(err error) bool {
 	return false
 }
 
+// SchemaCheckNotRunError marks a schema-check probe that could not run because
+// the server was unreachable (a transport failure), as opposed to a schema
+// verdict. It is deliberately a plain error, not a *SchemaSkewError, so no
+// stale-binary rebuild advice is attached. The open-path caller adds the server
+// address (hx-jcu, hx-soi) so the message is self-sufficient.
+type SchemaCheckNotRunError struct{ Err error }
+
+func (e *SchemaCheckNotRunError) Error() string {
+	return "schema check NOT RUN: cannot read schema version: " + e.Err.Error()
+}
+
+func (e *SchemaCheckNotRunError) Unwrap() error { return e.Err }
+
+// IsSchemaCheckNotRun reports whether err (or any error it wraps) is a
+// *SchemaCheckNotRunError.
+func IsSchemaCheckNotRun(err error) bool {
+	var e *SchemaCheckNotRunError
+	return errors.As(err, &e)
+}
+
 // schemaCheckWrap wraps a schema-check probe failure. A transport failure means
 // the check could not run — report it as such, never as a schema verdict
 // (hx-jcu). Any other error keeps the caller's drift/skew/behind-drift label.
@@ -266,7 +286,7 @@ func isTransportError(err error) bool {
 // cannot reintroduce the mislabel by wrapping the raw error itself.
 func schemaCheckWrap(label string, err error) error {
 	if isTransportError(err) {
-		return fmt.Errorf("schema check NOT RUN: cannot read schema version: %w", err)
+		return &SchemaCheckNotRunError{Err: err}
 	}
 	return fmt.Errorf("%s: %w", label, err)
 }

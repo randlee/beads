@@ -2237,13 +2237,21 @@ var issueProjectionColumns = sqlbuild.ColumnNames(sqlbuild.IssueBaseColumns)
 // (schema.CheckReadableDrift). Through a gateway that refusal names the
 // server administrator's remedy, since bd never migrates a gateway's schema.
 func checkOpenSchemaDrift(ctx context.Context, db *sql.DB, cfg *Config) error {
+	var err error
 	if !cfg.RequireReadableSchema || (!cfg.ReadOnly && !cfg.Gateway) {
-		return schema.CheckForwardDrift(ctx, db)
+		err = schema.CheckForwardDrift(ctx, db)
+	} else {
+		err = schema.CheckReadableDrift(ctx, db, "issues", issueProjectionColumns)
+		var behind *schema.SchemaBehindError
+		if cfg.Gateway && errors.As(err, &behind) {
+			behind.Gateway = true
+		}
 	}
-	err := schema.CheckReadableDrift(ctx, db, "issues", issueProjectionColumns)
-	var behind *schema.SchemaBehindError
-	if cfg.Gateway && errors.As(err, &behind) {
-		behind.Gateway = true
+	// hx-jcu: a transport failure means the schema check could not run. Name the
+	// server address here (the caller holds cfg) so the message is self-sufficient
+	// and does not rely on the interleaved mysql driver line (hx-soi acceptance).
+	if schema.IsSchemaCheckNotRun(err) {
+		return fmt.Errorf("%w (dolt server %s)", err, doltutil.PrintedServerAddr(cfg.ServerHost, cfg.ServerPort))
 	}
 	return err
 }

@@ -78,3 +78,20 @@ func TestSchemaCheckWrap_NonTransportKeepsLabel(t *testing.T) {
 		}
 	}
 }
+
+// The transport case is a typed *SchemaCheckNotRunError so the open-path caller
+// can identify it and append the server address (hx-soi acceptance: name the
+// address). A non-transport error must NOT be typed as NOT-RUN.
+func TestSchemaCheckNotRunError_Typed(t *testing.T) {
+	err := schemaCheckWrap("schema drift check", errors.New("invalid connection"))
+	if !IsSchemaCheckNotRun(err) {
+		t.Fatalf("transport error should be a SchemaCheckNotRunError, got %T", err)
+	}
+	if !IsSchemaCheckNotRun(fmt.Errorf("open: %w", err)) {
+		t.Fatalf("wrapped NOT-RUN error should still be detected")
+	}
+	nonTransport := schemaCheckWrap("schema drift check", errors.New("Unknown column 'x'"))
+	if IsSchemaCheckNotRun(nonTransport) {
+		t.Fatalf("non-transport error must not be typed as NOT-RUN")
+	}
+}
