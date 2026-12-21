@@ -1177,10 +1177,8 @@ func installHooksAt(hookNames []string, force, shared, chain, beadsHooks bool, s
 	if git.IsWorktree() {
 		hooksDir = redirectHooksDirToWorktree(hooksDir)
 	}
-
 	// Check the destination itself before creating, preserving into, or
-	// writing any hook in it, and before configuring Git to use it. Runs
-	// AFTER the worktree redirect so the guard covers the final write target.
+	// writing any hook in it, and before configuring Git to use it.
 	if err := refuseSymlinkedHooksDir(hooksDir); err != nil {
 		return fmt.Errorf("refusing to install hooks: %w", err)
 	}

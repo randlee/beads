@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/steveyegge/beads/internal/formula"
@@ -12,7 +13,6 @@ import (
 	"github.com/steveyegge/beads/internal/storage/domain"
 	"github.com/steveyegge/beads/internal/storage/uow"
 	"github.com/steveyegge/beads/internal/types"
-	"github.com/steveyegge/beads/internal/ui"
 	"github.com/steveyegge/beads/internal/utils"
 )
 
@@ -445,6 +445,7 @@ func runMolBurnProxiedServer(ctx context.Context, args []string, dryRun, force b
 	var persistentIDs []string
 	var failedResolve []string
 	seenWispIDs := make(map[string]bool)
+	wispMolecules := 0
 	for _, moleculeID := range args {
 		resolvedID, err := utils.ResolvePartialID(ctx, r, moleculeID)
 		if err != nil {
@@ -471,6 +472,7 @@ func runMolBurnProxiedServer(ctx context.Context, args []string, dryRun, force b
 				failedResolve = append(failedResolve, moleculeID)
 				continue
 			}
+			wispMolecules++
 			for _, sgIssue := range subgraph.Issues {
 				if sgIssue.Ephemeral && !seenWispIDs[sgIssue.ID] {
 					seenWispIDs[sgIssue.ID] = true
@@ -534,6 +536,7 @@ func runMolBurnProxiedServer(ctx context.Context, args []string, dryRun, force b
 		FailedCount: len(failedResolve),
 	}
 
+	burned := 0
 	if len(wispIDs) > 0 {
 		// The wisp half's direct twin is burnWisps -> `transact`.
 		result, err := uow.RunTxResult(explicitCommitPointContext(ctx), uowProvider, func(ctx context.Context, uw uow.UnitOfWork) (*BurnResult, string, error) {
@@ -547,7 +550,9 @@ func runMolBurnProxiedServer(ctx context.Context, args []string, dryRun, force b
 			if !jsonOutput {
 				fmt.Fprintf(os.Stderr, "Error burning wisps: %v\n", err)
 			}
+			batchResult.recordFailure(wispMolecules, fmt.Errorf("burning wisps %s: %w", strings.Join(wispIDs, ", "), err))
 		} else {
+			burned += wispMolecules
 			batchResult.TotalDeleted += result.DeletedCount
 			batchResult.Results = append(batchResult.Results, *result)
 		}
@@ -585,21 +590,15 @@ func runMolBurnProxiedServer(ctx context.Context, args []string, dryRun, force b
 			if !jsonOutput {
 				fmt.Fprintf(os.Stderr, "Warning: failed to burn %s: %v\n", id, err)
 			}
-			batchResult.FailedCount++
+			batchResult.recordFailure(1, err)
 			continue
 		}
+		burned++
 		batchResult.TotalDeleted += result.DeletedCount
 		batchResult.Results = append(batchResult.Results, result)
 	}
 
-	if jsonOutput {
-		return outputJSON(batchResult)
-	}
-	fmt.Printf("%s Burned %d molecule(s): %d issues deleted\n", ui.RenderPass("✓"), len(wispIDs)+len(persistentIDs), batchResult.TotalDeleted)
-	if batchResult.FailedCount > 0 {
-		fmt.Printf("  %d failed\n", batchResult.FailedCount)
-	}
-	return nil
+	return finishBatchBurn(batchResult, burned)
 }
 
 func runMolDistillProxiedServer(ctx context.Context, in molDistillInput) error {

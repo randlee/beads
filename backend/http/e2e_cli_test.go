@@ -228,9 +228,11 @@ func TestE2E_BDOverHTTP(t *testing.T) {
 	if got := firstJSONField(t, claim.stdout, "id"); got != depID {
 		t.Errorf("bd ready --claim claimed %q, want %s (%s is externally blocked): %s", got, depID, extID, claim.stdout)
 	}
-	// --claim-next refuses whole over http, before anything closes, and names
-	// the commands that do the same work. It is asked again once extID is
-	// closed, because a closed holder of an external ref changes nothing.
+	// --claim-next refuses whole against this server, before anything closes,
+	// and names the commands that do the same work: the server does not apply
+	// the external-dependency policy, so its in-transaction claim could take
+	// externally blocked work. It is asked again once extID is closed, because
+	// a closed holder of an external ref changes nothing.
 	refuseClaimNext := func(when string) {
 		t.Helper()
 		r := runBD(t, bin, workspace, nil, "close", depID, "--claim-next")
@@ -318,6 +320,42 @@ func TestE2E_ConnectRefusesPlainHTTPToNonLoopback(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(workspace, ".beads", "http_target.json")); err == nil {
 		t.Error("bd connect wrote the activation sidecar despite refusing the connection")
+	}
+}
+
+// TestE2E_ConnectIgnoresTheWorkspaceGateLock: every command on a connected
+// workspace takes the workspace gate at <project>/.beads.gate.lock, beside
+// .beads where .beads/.gitignore cannot reach it (#6493). bd connect in a git
+// repository must leave that file ignored in the project root, as bd init
+// does, or it shows up in git status.
+func TestE2E_ConnectIgnoresTheWorkspaceGateLock(t *testing.T) {
+	skipUnlessEmbeddedDolt(t)
+	bin := buildBD(t)
+	addr := startE2EServer(t)
+
+	root := t.TempDir()
+	workspace := filepath.Join(root, "project")
+	if err := os.MkdirAll(workspace, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command("git", "-C", workspace, "init", "-q").CombinedOutput(); err != nil {
+		t.Fatalf("git init %s: %v\n%s", workspace, err, out)
+	}
+	env := []string{"HOME=" + root}
+
+	connect := runBD(t, bin, workspace, env,
+		"connect", "http://"+addr, "--expect-project-id", e2eProjectID, "--json")
+	if connect.code != 0 {
+		t.Fatalf("bd connect failed (exit %d): stdout=%s stderr=%s", connect.code, connect.stdout, connect.stderr)
+	}
+	if list := runBD(t, bin, workspace, env, "list", "--json"); list.code != 0 {
+		t.Fatalf("bd list failed (exit %d): stdout=%s stderr=%s", list.code, list.stdout, list.stderr)
+	}
+	if _, err := os.Stat(filepath.Join(workspace, ".beads.gate.lock")); err != nil {
+		t.Errorf("project/.beads.gate.lock: %v; bd list took no workspace gate", err)
+	}
+	if out, err := exec.Command("git", "-C", workspace, "check-ignore", "-q", ".beads.gate.lock").CombinedOutput(); err != nil {
+		t.Errorf("project/.beads.gate.lock is not gitignored after bd connect (git check-ignore: %v)\n%s", err, out)
 	}
 }
 

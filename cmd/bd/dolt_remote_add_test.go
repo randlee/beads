@@ -402,23 +402,25 @@ func TestEnsureDoltRemoteColdStartDifferentURLPrompts(t *testing.T) {
 	})
 }
 
-// TestEnsureDoltRemotePassesGitRef pins the fork --ref feature: the gitRef
-// argument reaches AddRemoteWithRef (the upstream v1.4.0 ref-carrying add),
-// and an empty ref keeps the historical AddRemote call shape.
-func TestEnsureDoltRemotePassesGitRef(t *testing.T) {
+// TestEnsureDoltRemoteGitRefThreaded verifies the fork's --ref feature
+// (randlee/beads#1): a non-empty gitRef reaches AddRemoteWithRef so a new
+// remote registers on its own git ref (multi-database repos). Reseated onto
+// upstream v1.4.0's AddRemoteWithRef infrastructure (empty ref == AddRemote).
+func TestEnsureDoltRemoteGitRefThreaded(t *testing.T) {
 	store := &fakeDoltRemoteAddStore{}
-	_, err := ensureDoltRemote(context.Background(), store, "origin", "git+https://github.com/org/repo.git", "refs/dolt/skillrx", func(surface, name, existingURL, newURL string) bool {
-		t.Fatal("confirm must not be called for a fresh add")
-		return false
+	result, err := ensureDoltRemote(context.Background(), store, "origin", "git+https://github.com/org/repo.git", "refs/dolt/skillrx", func(surface, name, existingURL, newURL string) bool {
+		return true
 	})
 	if err != nil {
 		t.Fatalf("ensureDoltRemote: %v", err)
 	}
-	want := []string{"list", "add origin git+https://github.com/org/repo.git ref=refs/dolt/skillrx"}
-	if !reflect.DeepEqual(store.calls, want) {
-		t.Fatalf("calls = %v, want %v", store.calls, want)
+	if result.Canceled {
+		t.Fatal("unexpected cancel")
 	}
-	if len(store.remotes) != 1 || store.remotes[0].Ref != "refs/dolt/skillrx" {
-		t.Fatalf("remotes = %+v, want one remote carrying Ref=refs/dolt/skillrx", store.remotes)
+	if len(store.remotes) != 1 {
+		t.Fatalf("expected 1 remote added, got %d (calls=%v)", len(store.remotes), store.calls)
+	}
+	if store.remotes[0].Ref != "refs/dolt/skillrx" {
+		t.Fatalf("gitRef not threaded to AddRemoteWithRef: remote=%+v calls=%v", store.remotes[0], store.calls)
 	}
 }

@@ -3,10 +3,12 @@ title: JSON Output Schema Contract
 description: The stable JSON output contract for bd --json commands, covering the schema_version envelope, per-command fields, and consumer guidelines.
 ---
 
-Last reviewed: 2026-11-07
+{/*
+Last reviewed: 2026-11-08
 
 Freshness source: `cmd/bd/output.go`, `cmd/bd/errors.go`, and
 `cmd/bd/protocol/json_contract_test.go`.
+*/}
 
 All `bd` commands that support `--json` output can wrap their response in
 a uniform envelope by setting `BD_JSON_ENVELOPE=1`. This will become the
@@ -257,6 +259,13 @@ items, plus:
   `bd ready` also withholds because a blocked parent blocks its children,
   carries no `gated_by`
 
+Show's `dependency_count` and `dependent_count` share their names with the
+`bd list` / `bd ready` fields but not their meaning: show counts every edge
+type, list and ready count `blocks` edges only.
+
+`--comments-tail` affects text output only. With `--json --include-comments`,
+Beads returns the full thread.
+
 ### bd close --json
 
 Returns a top-level JSON array with one entry per closed issue, in the order
@@ -268,8 +277,8 @@ only when that close completed a molecule (see
 - `auto_closed_molecule` (object, optional): The molecule root the close also
   closed, as an issue object whose `close_reason` is `all steps complete`
 - `molecule_auto_close_refusal` (string, optional): Why the molecule root
-  stayed open — for example an open blocker on the root, or a root assigned
-  to someone else. Human-readable prose; the step's close itself succeeded
+  stayed open — for example an open blocker on the root, or a root someone
+  else has claimed. Human-readable prose; the step's close itself succeeded
 
 When one command closes several steps of the same molecule, only the first
 of their entries carries these members.
