@@ -11,6 +11,7 @@ import (
 	"io"
 	"io/fs"
 	"log"
+	"net"
 	"os"
 	"regexp"
 	"slices"
@@ -225,6 +226,51 @@ func IsSchemaSkewError(err error) bool {
 	return errors.As(err, &e)
 }
 
+// isTransportError reports whether err is a transport/connection failure (the
+// server could not be reached or the connection died), as opposed to a schema
+// verdict or a server-side condition. Transport-only by design (hx-jcu, hx-soi
+// review CHANGE 2): it must NOT match migration-lock / read-only / no-root-value
+// conditions (which isRetryableError does), or a reachable server would be
+// relabelled unreachable — the same wrong-label class this fix removes.
+func isTransportError(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+		return true
+	}
+	var netErr net.Error
+	if errors.As(err, &netErr) && netErr.Timeout() {
+		return true
+	}
+	s := strings.ToLower(err.Error())
+	for _, sub := range []string{
+		"invalid connection",
+		"driver: bad connection",
+		"i/o timeout",
+		"connection refused",
+		"connection reset",
+		"broken pipe",
+	} {
+		if strings.Contains(s, sub) {
+			return true
+		}
+	}
+	return false
+}
+
+// schemaCheckWrap wraps a schema-check probe failure. A transport failure means
+// the check could not run — report it as such, never as a schema verdict
+// (hx-jcu). Any other error keeps the caller's drift/skew/behind-drift label.
+// One classifier for the whole class of schema-check wrappers, so a new wrapper
+// cannot reintroduce the mislabel by wrapping the raw error itself.
+func schemaCheckWrap(label string, err error) error {
+	if isTransportError(err) {
+		return fmt.Errorf("schema check NOT RUN: cannot read schema version: %w", err)
+	}
+	return fmt.Errorf("%s: %w", label, err)
+}
+
 // checkSchemaSkew queries the DB's current schema version and returns a
 // *SchemaSkewError if the DB is ahead of the binary. Returns nil for a fresh
 // DB (version=0) or when BD_IGNORE_SCHEMA_SKEW=1 (prints a warning instead).
@@ -236,7 +282,7 @@ func checkSchemaSkew(ctx context.Context, db DBConn) error {
 	// creates the table on a fresh database.
 	currentVersion, err := CurrentVersion(ctx, db)
 	if err != nil {
-		return fmt.Errorf("schema skew check: %w", err)
+		return schemaCheckWrap("schema skew check", err)
 	}
 	return forwardDriftError(currentVersion)
 }
@@ -317,7 +363,7 @@ func IsSchemaBehindError(err error) bool {
 func CheckBehindDrift(ctx context.Context, db *sql.DB) error {
 	currentVersion, err := CurrentVersion(ctx, db)
 	if err != nil {
-		return fmt.Errorf("schema behind-drift check: %w", err)
+		return schemaCheckWrap("schema behind-drift check", err)
 	}
 	return behindDriftError(currentVersion)
 }
@@ -352,14 +398,14 @@ func behindDriftError(currentVersion int) error {
 func CheckReadableDrift(ctx context.Context, db DBConn, table string, columns []string) error {
 	currentVersion, err := CurrentVersion(ctx, db)
 	if err != nil {
-		return fmt.Errorf("schema drift check: %w", err)
+		return schemaCheckWrap("schema drift check", err)
 	}
 	if currentVersion >= LatestVersion() {
 		return forwardDriftError(currentVersion)
 	}
 	missing, err := missingColumns(ctx, db, table, columns)
 	if err != nil {
-		return fmt.Errorf("schema drift check: %w", err)
+		return schemaCheckWrap("schema drift check", err)
 	}
 	if len(missing) == 0 {
 		return nil
