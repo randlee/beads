@@ -656,6 +656,10 @@ var createCmd = &cobra.Command{
 			}
 		}
 
+		// hx-9hx: deliver the id on stderr before any stdout report, so a closed
+		// or broken stdout cannot lose it (the bead is already committed above).
+		emitCreatedID(created.ID)
+
 		if jsonOutput {
 			if err := outputJSON(created); err != nil {
 				return err
@@ -673,6 +677,15 @@ var createCmd = &cobra.Command{
 		SetLastTouchedID(created.ID)
 		return nil
 	},
+}
+
+// emitCreatedID delivers the new bead id on stderr as a marked line so a closed
+// or broken stdout cannot lose it (hx-9hx). Stderr-first: the id is safe even if
+// the later stdout write dies on SIGPIPE. The marked prefix keeps it from being
+// mistaken for a diagnostic by callers that treat stderr as failure. Stdout
+// output is unchanged. Do not merge streams (--json 2>&1 | jq) — see hx-soi.
+func emitCreatedID(id string) {
+	fmt.Fprintf(os.Stderr, "bd-created-id: %s\n", id)
 }
 
 type createIssueParams struct {

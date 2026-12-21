@@ -153,6 +153,11 @@ func runCreateProxiedSingle(_ *cobra.Command, ctx context.Context, in createInpu
 	created.Dependencies = nil
 	created.Comments = nil
 
+	// hx-9hx: deliver the id on stderr before any stdout report (see create.go).
+	// Proxied path: same helper for consistency; not exercised by the fleet's
+	// rand-m4 live harness (direct path) — coverage is helper-level (hx-soi).
+	emitCreatedID(created.ID)
+
 	switch {
 	case in.jsonOutput:
 		if err := outputJSON(created); err != nil {
