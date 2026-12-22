@@ -7,6 +7,115 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.2] - 2026-12-21
+
+A patch release on [1.4.1] with three fixes to the HTTP transport. Only
+`bd connect` workspaces (the HTTP backend) are affected; embedded,
+server-mode, shared-server and proxied-server workspaces behave as in 1.4.1.
+
+1.4.2 adds no schema migration: the schema stays at v74 and the ignored
+schema at v31, so upgrading from 1.4.1 is a binary swap. Coming from 1.4.0
+or older, the [1.4.1] notes apply unchanged.
+
+### User-visible changes
+
+- **A multi-id `bd dep list` over `bd connect` exits 1 at a request-level
+  failure.** When a request fails for a reason that is not about the id
+  being listed (a refused credential, a 429 or 5xx after any retry, an
+  unreachable server, a failed token command), the command stops,
+  exits 1 and, with `--json`, prints an `{"error": …}` object instead of the
+  dependency array. 1.4.1 skipped the id and went on, so it printed a
+  silently incomplete list with exit 0. Scripts that run a batch
+  `bd dep list` should check its exit code. An id that does not resolve is
+  still skipped with a warning.
+- **Read retry budgets.** A read the server turns away with a 429 is now
+  retried, within a 10 s budget. The 503 retry budget is now 10 s as well,
+  down from up to 2×30 s: a `Retry-After` that would carry the waits past
+  10 s is not waited out, and the command fails at once with the server's
+  answer. Writes are still never resent.
+
+### Gas City
+
+- Gas City already reads most refused batched `bd dep list` runs as errors,
+  but a refusal whose message contains "not found" (for example a token
+  command that is not installed) is read as "no edges". The Gas City release
+  that treats every refused batched dep list as an error is planned for
+  gc 1.6.
+- 1.4.2 changes no command, flag or help text, so gc main and its
+  `release/v1.6.0` branch, which compare bd's help tree exactly, keep
+  matching a bd inventory generated from 1.4.1.
+
+### Release channels
+
+As for 1.4.1: npm (`@beads/bd`), PyPI (`beads-mcp`, the MCP server) and the
+`install.sh` and `install.ps1` scripts serve 1.4.2 once the release workflow
+publishes it. Homebrew's `beads` formula is not published by the release
+workflow; it follows once homebrew-core updates it. Release binaries are
+still built with Go 1.27.5.
+
+### Fixed
+
+- **A `bd connect` workspace authenticated by `BEADS_HTTP_TOKEN_COMMAND`
+  re-runs the command when a token nears expiry or is refused.** When the
+  server refused a token the command's cache still considered valid (revoked,
+  an over-reported lifetime, or a server clock ahead of this one), the 401
+  retry re-resolved to the same cached token and was skipped, so every request
+  was refused until that cached expiry. A 401 now drops the refused token and
+  runs the command again. A long-running command, such as a batch
+  `bd dep list` over thousands of ids, also re-runs it 10 seconds before the
+  expiry it reported (`expirationTimestamp` or `expires_in`), at most once
+  every 5 seconds; if that early re-run fails, the token is used until it
+  actually expires. A command that reports no expiry, a static
+  `BEADS_HTTP_TOKEN` and a credentials-file token are held for the life of the
+  process, as before. An `expires_in` too large to represent is treated as not
+  reported. An orchestrator that wants its long-running children to refresh
+  should pass them `BEADS_HTTP_TOKEN_COMMAND`, not a token it resolved itself.
+
+- **A multi-id `bd dep list` stops at a request failure instead of skipping
+  every id.** In a batch, an id that failed to resolve was reported as a
+  `(skipped)` warning and the batch went on, even when the failure was about
+  the request rather than the id: a 401 after the client's refresh and retry,
+  a 403 or 407, a 429 or 5xx the client's retry did not get past, an
+  unreachable or stalled server, a token command that failed, or an
+  interrupted command. Every remaining id then failed the
+  same way. A batch of a few thousand ids sent a few thousand refused
+  requests to a server that was already refusing, then printed the ids that
+  got through as if they were the full listing, with exit 0. Such a failure
+  now ends the command: it exits 1 and, with `--json`, prints an
+  `{"error": …}` object on stdout instead of the dependency array. An id
+  that does not resolve (not found, ambiguous, a 400, 404 or 422 about the
+  id) is still skipped with a warning.
+
+- **A `bd connect` workspace comes back to a read that a 429 turned away.**
+  A rate-limiting gateway in front of an HTTP store answers 429 with
+  `Retry-After` when a caller is over its budget, and the CLI failed the
+  command on it, including on the context read a process makes before the
+  first command that needs the server's capability list, which had no retry
+  at all. A read (a GET, the
+  POST batch get, the context read) and the idempotent lease heartbeat are now
+  retried after a 429 the way a 503 `busy` or `db_unavailable` answer already
+  was, and the context read is retried after either. Writes are still never
+  resent: the v0 wire carries no idempotency key a server could deduplicate a
+  resend by. The retry budget changes for 503s too: one read makes at most 3
+  attempts, as before, but the waits the server asked for (each
+  `Retry-After`, or a backoff from 200ms doubling to at most 5s when it named
+  none) may add up to at most 10s, where before each of the 2 retries honored
+  a `Retry-After` of up to 30s. Two of `bd serve`'s 5s contention answers still
+  fit; a `Retry-After` that would carry the total past 10s, such as a single
+  one above 10s, is not waited out, and the command fails at once with the
+  server's answer. Up to 1s of random jitter is added to each wait, outside
+  the 10s, so processes turned away together do not come back together, and
+  it never decides whether a retry happens. A `Retry-After` too large for a
+  duration is clamped like any other value past the 30s bound instead of
+  wrapping to a short or negative wait.
+
+### Documentation
+
+- `docs/recovery/upgrade.md` no longer says that 1.4.1 sets a root password
+  on every proxied-server workspace; it names the workspaces an older bd
+  cannot open (one 1.4.1 created, one a 1.4.1-rc.2 binary opened, or one
+  secured with `bd dolt secure-root`).
+
 ## [1.4.1] - 2026-12-21
 
 Stable release of 1.4.1, a patch release on [1.4.0]. It ships the same code
